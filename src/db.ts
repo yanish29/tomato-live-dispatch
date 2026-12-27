@@ -13,6 +13,7 @@ export const config = z
     ENABLE_EVAL: z.stringbool().default(false),
     RADIUS_KM: z.coerce.number().positive().max(50).default(5),
     WORKERS: z.coerce.number().int().min(1).max(16).default(4),
+    TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   })
   .parse(process.env);
 export const pool = new pg.Pool({

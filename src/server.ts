@@ -37,6 +37,7 @@ declare global {
 }
 const app = express();
 app.disable("x-powered-by");
+if (config.TRUST_PROXY) app.set("trust proxy", config.TRUST_PROXY);
 app.get("/", (_, res) => res.redirect("/dashboard/"));
 app.use("/dashboard", express.static("public"));
 const spec = {

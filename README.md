@@ -18,7 +18,33 @@ The admin-only `GET /api/admin/live` endpoint streams SSE snapshots about once p
 
 The local map uses [DataSF street centerlines](https://data.sf.gov/d/3psu-pn9h) provided by the City and County of San Francisco under the Open Data Commons Public Domain Dedication and License. Streets are projected into local metres. Landmarks, parks and shoreline are illustrative. Offline routes follow a simplified undirected street graph. Live routes connect GPS positions to the next stop and do not predict turn-by-turn navigation. Locations outside the city use a coordinate grid. Fonts and icons are bundled with the [Inter](public/inter-license.txt) and [Lucide](public/lucide-license.txt) licenses.
 
-[Judge walkthrough and local benchmark](WALKTHROUGH.md) · [Race tests](test/api.test.js) · [Queue and assignment logic](src/dispatch.ts)
+[Architecture & trade-offs](ARCHITECTURE.md) · [Judge walkthrough and local benchmark](WALKTHROUGH.md) · [Race tests](test/api.test.js) · [Queue and assignment logic](src/dispatch.ts)
+
+## Feature status
+
+| Requirement | Status | Implementation / verification |
+| --- | --- | --- |
+| **M1** Auth, roles, validation, consistent errors, `/docs` | Complete | HS256 JWT + role/ownership guards, Zod schemas, `{"error":{"code"}}`, Swagger UI at `/docs` ([src/server.ts](src/server.ts), [src/docs.ts](src/docs.ts)) |
+| **M2** Order state machine & idempotent creation | Complete | Legal transitions + cancellation rules, `UNIQUE(customer_id, idem)` + payload check ([src/orders.ts](src/orders.ts)) |
+| **M3** Rider locations & 60s offline detection | Complete | Atomic Redis `MULTI` (`GEOADD`, `ZADD`, `SET ... EX 60`, `PUBLISH`), Lua stale cleanup ([src/location.ts](src/location.ts)) |
+| **M4** Async queue dispatch, 30s timeout, race safety | Complete | PostgreSQL `FOR UPDATE SKIP LOCKED` queue, `clock_timestamp()` expiry, lock-ordered `accept()` ([src/dispatch.ts](src/dispatch.ts)) |
+| **M5** Live tracking (SSE) & dynamic ETA | Complete | Cross-replica Redis Pub/Sub SSE streams at `/api/orders/:id/track` ([src/tracking.ts](src/tracking.ts), [src/orders.ts](src/orders.ts)) |
+| **M6** Signed payment webhook & idempotency | Complete | HMAC-SHA256 `X-Signature` verification (`timingSafeEqual`, 5-min skew), transactional ledger ([src/orders.ts](src/orders.ts)) |
+| **M7** Grounded AI support & delay classification | Complete | `track_order` / `explain_delay` tool selection via OpenAI (or local Naive Bayes fallback), server-rendered answers ([src/support.ts](src/support.ts)) |
+| **G1** Integration tests for dispatch races | Complete | 5 rounds × 20 simultaneous accepts, expiry, replay, SSE across 2 API processes ([test/api.test.js](test/api.test.js)) |
+| **G2** Simulator (200 default / 300 orders, 100 riders) | Complete | `npm run simulate` with optional `AUDIT=true` PostgreSQL event-replay audit ([simulate.js](simulate.js)) |
+| **Bonus** 2-order batching | Complete | Batches two `READY` orders at same restaurant within 1 km with advisory stop ordering ([src/dispatch.ts](src/dispatch.ts)) |
+| **Bonus** Surge-aware dispatch | Complete | Doubles `RADIUS_KM` when ≥ 10 queued jobs lack a live offer ([src/dispatch.ts](src/dispatch.ts)) |
+| **Bonus** Rate limiting | Complete | Per-subject / per-IP `express-rate-limit` windows with configurable `TRUST_PROXY` ([src/server.ts](src/server.ts)) |
+
+## Test logins & evaluation access
+
+This API uses stateless HS256 JWTs — there are **no static username/password logins** or hardcoded user accounts.
+
+- **Actors (riders, restaurants, customers):** Call `POST /api/eval/actors` (enabled when `ENABLE_EVAL=true`) to provision isolated actors and receive fresh 24-hour bearer tokens.
+- **Dashboard / admin routes (`/api/admin/live`, `/api/admin/dispatch`):** Run `npm run dashboard:token` locally (or the `docker compose exec api node -e ...` snippet above) to mint a 15-minute admin JWT.
+- **Offline demo dashboard:** Opening `/dashboard/` (or [Tomato-Live.html](Tomato-Live.html)) starts directly in labeled Demo mode with no login required.
+- **Payment webhooks:** Sign requests to `POST /api/payments/webhook` using `WEBHOOK_SECRET` (`whsec_aiopen_r2_test` in evaluation environments).
 
 A Node.js and TypeScript service for food delivery. PostgreSQL owns the order lifecycle, payment ledger and dispatch queue. Redis GEO indexes riders and Redis Pub/Sub connects live tracking across API instances. One image runs Express and a configurable set of asynchronous queue consumers.
 
@@ -82,6 +108,7 @@ The server initializes its schema under an advisory lock. To use custom settings
 | `HOST`            | `127.0.0.1` (`0.0.0.0` in Docker image)               | Network interface to bind                                             |
 | `RADIUS_KM`       | `5` (max `50`)                                        | Base Redis GEO search radius; doubles during citywide surge           |
 | `WORKERS`         | `4` (1–16)                                            | Asynchronous dispatch queue consumers per API process                 |
+| `TRUST_PROXY`     | `0` (0–10)                                            | Trusted reverse-proxy hop count for `express-rate-limit` (set `1` on Railway/Render/Fly) |
 | `OPENAI_API_KEY`  | empty (optional)                                      | Enables OpenAI function calling for tool selection in support Q&A     |
 | `OPENAI_MODEL`    | `gpt-4.1-mini`                                        | Model name when `OPENAI_API_KEY` is configured                        |
 | `OPENAI_BASE_URL` | SDK default (optional)                                | Custom OpenAI-compatible endpoint (used by the mock support test)     |
@@ -184,15 +211,20 @@ JWTs require HS256, a subject, expiry and a role. Actor creation is test-only. O
 
 Run `npm run format:check` to verify Prettier formatting and `npm test` to build the TypeScript sources, create a temporary PostgreSQL schema, launch two real HTTP processes and drop the schema afterward. Run on test infrastructure with schema creation privileges. Tests span five rounds of simultaneous accepts, payment replays, authorization, idempotency, SSE across processes, timed reassignment, stale locations, surge, batching, throttling and release of capacity. Allow about 90 seconds for real deadlines. [CI](.github/workflows/ci.yml) checks formatting and the build, starts Compose, runs the tests, executes `demo.js` and audits a 300-order simulation.
 
-This repository does **not** include a publicly hosted API URL. To deploy publicly for judging or production, provide:
+This repository does **not** yet include a publicly hosted API URL. [railway.json](railway.json) and [Dockerfile](Dockerfile) are configured for one-step container deployment with `/health` checks. To deploy publicly for evaluation or production:
 
-- Persistent PostgreSQL 17+ storage and an isolated Redis 7+ instance with `GEOSEARCH` support.
-- High-entropy `JWT_SECRET` (32+ chars, identical across replicas) and a private `WEBHOOK_SECRET` (16+ chars), replacing all `.env.example` / `compose.yaml` test defaults.
-- `ENABLE_EVAL=false` so public actor creation is disabled, plus a trusted identity service to issue HS256 JWTs.
-- TLS termination at the ingress (with proxy buffering disabled for SSE routes `/api/orders/:id/track` and `/api/admin/live`).
-- Configure Express `trust proxy` if deploying behind a reverse proxy so IP-based rate limits (`eval` and `webhook`) see real client addresses.
+- Provision persistent PostgreSQL 17+ storage and a Redis 7+ instance with `GEOSEARCH` support (e.g., Railway Postgres + Redis, or Neon + persistent Redis). Avoid databases with free-tier expiry shorter than the evaluation window.
+- Set high-entropy `JWT_SECRET` (32+ chars, identical across replicas) and `WEBHOOK_SECRET` (`whsec_aiopen_r2_test` for the evaluation test suite, or a private 16+ char secret in production).
+- Set `ENABLE_EVAL=true` only on isolated evaluation deployments (default `false` in production).
+- Set `TRUST_PROXY=1` behind a single reverse proxy (Railway, Render, Fly.io) so IP-based rate limits (`eval` and `webhook`) see real client addresses.
+- Terminate TLS at the ingress with proxy buffering disabled for SSE routes (`/api/orders/:id/track` and `/api/admin/live`).
 
 The API image runs as a non-root user. Every replica runs `WORKERS` consumers (default 4). The standalone process defaults to loopback (`127.0.0.1`). The container binds all interfaces (`0.0.0.0`) internally. Keep test and production environments separate.
+
+## AI usage log
+
+- **Runtime AI (product feature):** `POST /api/support/ask` uses optional OpenAI function calling (`OPENAI_MODEL`, default `gpt-4.1-mini`) solely to choose between `track_order` and `explain_delay` from the user question. When `OPENAI_API_KEY` is unset or the provider errors, it falls back to a local multinomial Naive Bayes classifier. Order lookup, authorization, status, ETA, and answer rendering remain strictly server-side so no LLM can invent order state.
+- **Development assistance:** AI coding assistants were used to assist with boilerplate drafting, code review, local run setup, documentation (`ARCHITECTURE.md`, `README.md` checklist sections), and deployment configuration (`railway.json`, `TRUST_PROXY`). All behavior, concurrency guarantees, and API contracts are verified through [test/api.test.js](test/api.test.js), [demo.js](demo.js), and [simulate.js](simulate.js).
 
 ### Source map
 
