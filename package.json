@@ -1,0 +1,44 @@
+{
+  "name": "tomato-live",
+  "version": "1.0.0",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test test/*.test.js",
+    "simulate": "node simulate.js",
+    "showcase": "node showcase.js",
+    "dashboard:export": "node export-dashboard.js",
+    "dashboard:token": "node --env-file=.env.example --env-file-if-exists=.env -e \"console.log(require('jsonwebtoken').sign({sub:'local-ops',role:'admin'},process.env.JWT_SECRET,{expiresIn:'15m'}))\"",
+    "format": "prettier --write src/*.ts test/*.js client.js demo.js export-dashboard.js showcase.js simulate.js public/app.js public/city.js public/demo.js public/map.js public/app.css public/index.html",
+    "format:check": "prettier --check src/*.ts test/*.js client.js demo.js export-dashboard.js showcase.js simulate.js public/app.js public/city.js public/demo.js public/map.js public/app.css public/index.html"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "Tomato Live dispatch, tracking and support API",
+  "dependencies": {
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "ioredis": "^6.2.0",
+    "jsonwebtoken": "^9.0.3",
+    "openai": "^7.82.1",
+    "pg": "^8.23.1",
+    "swagger-ui-dist": "^5.36.0",
+    "zod": "^4.6.7"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/swagger-ui-dist": "^3.30.6",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}
