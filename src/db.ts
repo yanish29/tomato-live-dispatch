@@ -19,12 +19,12 @@ export const config = z
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
   max: config.WORKERS + 16,
-  connectionTimeoutMillis: 5000,
+  connectionTimeoutMillis: 15000,
 });
 pool.on("error", (e) => console.error(e.message));
 export const redis = new Redis(config.REDIS_URL, {
   maxRetriesPerRequest: 1,
-  commandTimeout: 2500,
+  commandTimeout: 5000,
 });
 export type Client = pg.PoolClient;
 export type Point = { lat: number; lng: number };

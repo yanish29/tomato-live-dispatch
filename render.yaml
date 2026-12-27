@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: tomato-live
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: ENABLE_EVAL
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: WORKERS
+        value: "4"
+      - key: RADIUS_KM
+        value: "5"

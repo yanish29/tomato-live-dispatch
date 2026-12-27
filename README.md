@@ -211,20 +211,21 @@ JWTs require HS256, a subject, expiry and a role. Actor creation is test-only. O
 
 Run `npm run format:check` to verify Prettier formatting and `npm test` to build the TypeScript sources, create a temporary PostgreSQL schema, launch two real HTTP processes and drop the schema afterward. Run on test infrastructure with schema creation privileges. Tests span five rounds of simultaneous accepts, payment replays, authorization, idempotency, SSE across processes, timed reassignment, stale locations, surge, batching, throttling and release of capacity. Allow about 90 seconds for real deadlines. [CI](.github/workflows/ci.yml) checks formatting and the build, starts Compose, runs the tests, executes `demo.js` and audits a 300-order simulation.
 
-This repository does **not** yet include a publicly hosted API URL. [railway.json](railway.json) and [Dockerfile](Dockerfile) are configured for one-step container deployment with `/health` checks. To deploy publicly for evaluation or production:
+This repository does **not** yet include a publicly hosted API URL. [render.yaml](render.yaml) and [Dockerfile](Dockerfile) are configured for a **$0 free-tier** deployment (no credit card, no 30-day database expiry):
 
-- Provision persistent PostgreSQL 17+ storage and a Redis 7+ instance with `GEOSEARCH` support (e.g., Railway Postgres + Redis, or Neon + persistent Redis). Avoid databases with free-tier expiry shorter than the evaluation window.
-- Set high-entropy `JWT_SECRET` (32+ chars, identical across replicas) and `WEBHOOK_SECRET` (`whsec_aiopen_r2_test` for the evaluation test suite, or a private 16+ char secret in production).
-- Set `ENABLE_EVAL=true` only on isolated evaluation deployments (default `false` in production).
-- Set `TRUST_PROXY=1` behind a single reverse proxy (Railway, Render, Fly.io) so IP-based rate limits (`eval` and `webhook`) see real client addresses.
-- Terminate TLS at the ingress with proxy buffering disabled for SSE routes (`/api/orders/:id/track` and `/api/admin/live`).
+1. **PostgreSQL (Neon free tier, permanent):** Create a free project at neon.tech and copy its `DATABASE_URL` (`?sslmode=require`). Avoid Render's free Postgres, which expires after 30 days.
+2. **Redis (Upstash free tier, permanent):** Create a free Redis database at upstash.com (supports `GEOSEARCH`, Lua `EVAL`, and TCP Pub/Sub) and copy its `rediss://...` URL as `REDIS_URL`.
+3. **API (Render free Docker Blueprint):** Connect this repo on render.com as a **Blueprint** (reads [render.yaml](render.yaml)) and paste `DATABASE_URL` and `REDIS_URL`. `render.yaml` auto-generates `JWT_SECRET`, sets `WEBHOOK_SECRET=whsec_aiopen_r2_test`, `ENABLE_EVAL=true`, `TRUST_PROXY=1`, and enables `/health`.
 
-The API image runs as a non-root user. Every replica runs `WORKERS` consumers (default 4). The standalone process defaults to loopback (`127.0.0.1`). The container binds all interfaces (`0.0.0.0`) internally. Keep test and production environments separate.
+When Render sleeps after 15 minutes of inactivity, background queue polling also pauses so Neon scales to zero and stays within its monthly compute allowance. Keep test and production environments separate.
+
+- For **production** deployments, set `ENABLE_EVAL=false`, replace `WEBHOOK_SECRET` with a private 16+ char secret, and disable proxy buffering at ingress for SSE routes (`/api/orders/:id/track` and `/api/admin/live`).
+- The API image runs as a non-root user. Every replica runs `WORKERS` consumers (default 4). The standalone process defaults to loopback (`127.0.0.1`). The container binds all interfaces (`0.0.0.0`) internally.
 
 ## AI usage log
 
 - **Runtime AI (product feature):** `POST /api/support/ask` uses optional OpenAI function calling (`OPENAI_MODEL`, default `gpt-4.1-mini`) solely to choose between `track_order` and `explain_delay` from the user question. When `OPENAI_API_KEY` is unset or the provider errors, it falls back to a local multinomial Naive Bayes classifier. Order lookup, authorization, status, ETA, and answer rendering remain strictly server-side so no LLM can invent order state.
-- **Development assistance:** AI coding assistants were used to assist with boilerplate drafting, code review, local run setup, documentation (`ARCHITECTURE.md`, `README.md` checklist sections), and deployment configuration (`railway.json`, `TRUST_PROXY`). All behavior, concurrency guarantees, and API contracts are verified through [test/api.test.js](test/api.test.js), [demo.js](demo.js), and [simulate.js](simulate.js).
+- **Development assistance:** AI coding assistants were used to assist with boilerplate drafting, code review, local run setup, documentation (`ARCHITECTURE.md`, `README.md` checklist sections), and deployment configuration (`render.yaml`, `TRUST_PROXY`). All behavior, concurrency guarantees, and API contracts are verified through [test/api.test.js](test/api.test.js), [demo.js](demo.js), and [simulate.js](simulate.js).
 
 ### Source map
 
