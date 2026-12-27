@@ -1,5 +1,7 @@
 # Tomato Live
 
+**Live:** [https://tomato-live-dfsz.onrender.com](https://tomato-live-dfsz.onrender.com) · [Dashboard](https://tomato-live-dfsz.onrender.com/dashboard/) · [Swagger UI (`/docs`)](https://tomato-live-dfsz.onrender.com/docs/) · [Health](https://tomato-live-dfsz.onrender.com/health) · [Architecture](ARCHITECTURE.md)
+
 ## Live dispatch dashboard
 
 **Present offline** — Open [Tomato-Live.html](Tomato-Live.html) in a browser. The standalone presentation uses a labeled, accelerated simulation with 18 riders, seven restaurants and an offline San Francisco street graph. It needs no login, network connection, database or map API key. A new tab starts a fresh simulation. Rebuild it after UI edits with `npm run dashboard:export`.
@@ -211,7 +213,9 @@ JWTs require HS256, a subject, expiry and a role. Actor creation is test-only. O
 
 Run `npm run format:check` to verify Prettier formatting and `npm test` to build the TypeScript sources, create a temporary PostgreSQL schema, launch two real HTTP processes and drop the schema afterward. Run on test infrastructure with schema creation privileges. Tests span five rounds of simultaneous accepts, payment replays, authorization, idempotency, SSE across processes, timed reassignment, stale locations, surge, batching, throttling and release of capacity. Allow about 90 seconds for real deadlines. [CI](.github/workflows/ci.yml) checks formatting and the build, starts Compose, runs the tests, executes `demo.js` and audits a 300-order simulation.
 
-This repository does **not** yet include a publicly hosted API URL. [render.yaml](render.yaml) and [Dockerfile](Dockerfile) are configured for a **$0 free-tier** deployment (no credit card, no 30-day database expiry):
+**Live evaluation deployment:** [https://tomato-live-dfsz.onrender.com](https://tomato-live-dfsz.onrender.com) — [Dashboard](https://tomato-live-dfsz.onrender.com/dashboard/) · [Swagger UI](https://tomato-live-dfsz.onrender.com/docs/) · [Health](https://tomato-live-dfsz.onrender.com/health) *(free tier sleeps after 15 min idle; first request wakes in ~30–50s)*.
+
+[render.yaml](render.yaml) and [Dockerfile](Dockerfile) are configured for a **$0 free-tier** deployment (no credit card, no 30-day database expiry):
 
 1. **PostgreSQL (Neon free tier, permanent):** Create a free project at neon.tech and copy its `DATABASE_URL` (`?sslmode=require`). Avoid Render's free Postgres, which expires after 30 days.
 2. **Redis (Upstash free tier, permanent):** Create a free Redis database at upstash.com (supports `GEOSEARCH`, Lua `EVAL`, and TCP Pub/Sub) and copy its `rediss://...` URL as `REDIS_URL`.
